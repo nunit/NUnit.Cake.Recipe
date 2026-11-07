@@ -22,7 +22,7 @@
 //	}
 //}
 
-public static OutputContainsCheck Contains(string expectedText, int atleast = 1, int exactly = -1)
+public static OutputContainsCheck Contains(string expectedText, int atleast = -1, int exactly = -1)
     => new OutputContainsCheck(expectedText, atleast, exactly);
 
 public static OutputDoesNotContain DoesNotContain(string text) => new OutputDoesNotContain(text);
@@ -34,7 +34,7 @@ public abstract class OutputCheck
     protected int _atleast;
     protected int _exactly;
 
-	public OutputCheck(string expectedText, int atleast = 1, int exactly = -1)
+	public OutputCheck(string expectedText, int atleast = -1, int exactly = -1)
 	{
 		_expectedText = expectedText;
         _atleast = atleast;
@@ -50,7 +50,7 @@ public abstract class OutputCheck
 
 public class OutputContainsCheck : OutputCheck
 {
-    public OutputContainsCheck(string expectedText, int atleast = 1, int exactly = -1) : base(expectedText, atleast, exactly) { }
+    public OutputContainsCheck(string expectedText, int atleast = -1, int exactly = -1) : base(expectedText, atleast, exactly) { }
 
     public override bool Matches(string output)
     {
@@ -66,38 +66,26 @@ public class OutputContainsCheck : OutputCheck
             index = output.IndexOf(_expectedText, index);
         }
 
-        if (_atleast > 0 && found >= _atleast || _exactly > 0 && found == _exactly)
-            return true;
+        var actual = $"{(found > 0 ? found : "none")}";
 
-        var sb = new StringBuilder("   Expected: ");
-        if (_atleast > 0)
+        // Check for exactly has to come first
+        if (_exactly > 0)
         {
-            sb.Append($"at least {_atleast} ");
-            sb.Append(_atleast == 1 ? "line " : "lines ");
-            sb.Append($"containing \"{_expectedText}\" but found {found}");
+            if (found == _exactly)
+                return true;
+        
+            var lines = _exactly > 1 ? $"{_exactly} lines" : "1 line";
+            Message = $"   Expected: exactly {lines} containing {_expectedText} But found {actual}";
         }
         else
         {
-            sb.Append($"exactly {_exactly} ");
-            sb.Append(_exactly == 1 ? "line " : "lines ");
-            sb.Append($"containing \"{_expectedText}\" but found {found}");
-        }
-        //sb.Append(_atleast > 0 ? "at least " : "exactly ");
-        //sb.Append()
-        //else
-        //    {
-        //        Message = $"at least {_atleast} {_atleast = 1 ? "line" : "lines"} containing \"{_expectedText}\" but found {found}";
-        //        return false;
-        //    }
-
-        if (_exactly > 0)
-            if (found == _exactly)
+            // Do an "at least" check defaulting to 1
+            if (Math.Max(_atleast, 1) >= found)
                 return true;
-            else
-            {
-                Message = $"   Expected: at least one line containing \"{_expectedText}\"   But none were found";
-                return false;
-            }
+
+            var lines = _atleast > 1 ? $"{_atleast} lines" : "1 line";
+            Message = $"    Expected: at least {lines} containing {_expectedText} But found {actual}";
+        }
 
         return false;
     }
