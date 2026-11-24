@@ -80,7 +80,7 @@ public class OutputContainsCheck : OutputCheck
         else
         {
             // Do an "at least" check defaulting to 1
-            if (Math.Max(_atleast, 1) >= found)
+            if (found >= Math.Max(_atleast, 1))
                 return true;
 
             var lines = _atleast > 1 ? $"{_atleast} lines" : "1 line";

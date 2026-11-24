@@ -209,7 +209,7 @@ BuildTasks.PublishToLocalFeedTask = Task("PublishToLocalFeed")
     .WithCriteria(() => BuildSettings.IsLocalBuild)
     .Does(() => {
         if (!BuildSettings.IsPublishToLocalFeedEnabled)
-            Information("Nothing to add to local feed from this run.");
+            Information("Nothing to add to local feed from this run. Must be local or main branch.");
         else if (CommandLineOptions.NoPush)
             Information("NoPush option suppressing publication to local feed");
         else if (!SIO.Directory.Exists(BuildSettings.LocalPackagesDirectory))
