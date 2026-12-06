@@ -97,6 +97,20 @@ public static class ReleasePolicy
 		return problems;
 	}
 
+	/// <summary>
+	/// Settings for creating (or updating) the GitHub release for a version, from the milestone
+	/// named for it. A pre-release version gives a release marked as a pre-release.
+	/// </summary>
+	public static GitReleaseManagerCreateSettings DraftReleaseSettings(string title, BuildVersion version)
+	{
+		return new GitReleaseManagerCreateSettings()
+		{
+			Name = $"{title} {version.PackageVersion}",
+			Milestone = version.PackageVersion,
+			Prerelease = version.IsPreRelease
+		};
+	}
+
 	/// <summary>Finds a milestone by exact title in GitHub's milestones JSON. Null if absent.</summary>
 	public static MilestoneInfo ParseMilestone(string milestonesJson, string title)
 	{

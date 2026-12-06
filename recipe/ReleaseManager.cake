@@ -195,12 +195,9 @@ public static class ReleaseManager
 
 			try
 			{
-				_context.GitReleaseManagerCreate(BuildSettings.GitHubAccessToken, BuildSettings.GitHubOwner, BuildSettings.GitHubRepository, new GitReleaseManagerCreateSettings()
-				{
-					Name = releaseName,
-					Milestone = releaseVersion,
-					EnvironmentVariables = ToolEnvironment
-				});
+				var settings = ReleasePolicy.DraftReleaseSettings(BuildSettings.Title, BuildSettings.BuildVersion);
+				settings.EnvironmentVariables = ToolEnvironment;
+				_context.GitReleaseManagerCreate(BuildSettings.GitHubAccessToken, BuildSettings.GitHubOwner, BuildSettings.GitHubRepository, settings);
 			}
 			catch
 			{
@@ -238,12 +235,9 @@ public static class ReleaseManager
 
 			try
 			{
-				_context.GitReleaseManagerCreate(BuildSettings.GitHubAccessToken, BuildSettings.GitHubOwner, BuildSettings.GitHubRepository, new GitReleaseManagerCreateSettings()
-				{
-					Name = releaseName,
-					Milestone = releaseVersion,
-					EnvironmentVariables = ToolEnvironment
-				});
+				var settings = ReleasePolicy.DraftReleaseSettings(BuildSettings.Title, new BuildVersion(_context, releaseVersion));
+				settings.EnvironmentVariables = ToolEnvironment;
+				_context.GitReleaseManagerCreate(BuildSettings.GitHubAccessToken, BuildSettings.GitHubOwner, BuildSettings.GitHubRepository, settings);
 			}
 			catch
 			{
