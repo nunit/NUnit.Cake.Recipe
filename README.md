@@ -59,6 +59,23 @@ dotnet cake --target=Test
 `BuildTestAndPackage` and `ContinuousIntegration` also run this target before
 packaging. A failed harness or smoke test stops the sequence before publication.
 
+## Releasing
+
+`ContinuousIntegration` publishes to MyGet only. A public release is made by the
+`Release` target, which a repository's `Release` workflow runs when a tag is pushed.
+It builds, tests and packages the tagged version, creates a draft GitHub release from
+the milestone, publishes the packages to MyGet, NuGet and Chocolatey, attaches them to
+the release, closes the milestone and publishes the release.
+
+Before anything is pushed, `CheckRelease` stops the run, listing every problem, unless
+the recipe's publishing policy treats the run as a public release (a stable, `beta` or `rc`
+version, not fractional, tagged on a commit on `main`), the keys needed for the package
+types being built are set, and the milestone named for the version has no open issues.
+A missing milestone is reported by `CreateDraftRelease`, which also runs before publishing.
+
+The single-destination targets such as `PublishToNuGet` remain for recovery from a
+desktop after a failed release.
+
 ## Supported Arguments
 
 The recipe supports a number of standard command-line arguments. Additional arguments may be

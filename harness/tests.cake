@@ -27,6 +27,7 @@ Task("Harness-Smoke").Does(() =>
 	var suite = new RecipeTestSuite(Context);
 	suite.Add("real-cake/package-verification-and-failure", () => RunSmoke());
 	suite.Add("real-cake/release-tool-startup", () => RunReleaseToolSmoke());
+	suite.Add("real-git/detached-head-ancestry", () => RunAncestrySmoke());
 	suite.Run("artifacts/smoke.xml");
 });
 Task("Harness").IsDependentOn("Harness-Tests").IsDependentOn("Harness-Smoke");
@@ -171,7 +172,135 @@ void RunCases()
 			HarnessAssert.Equal(0, sentinel.Calls, "subsequent check count");
 		});
 	}
+	AddReleaseCases(suite);
 	suite.Run("artifacts/tests.xml");
+}
+
+// A tag or release run checks out a detached HEAD, so "on main" must come from ancestry.
+// CheckRelease must find every problem before anything is pushed.
+void AddReleaseCases(RecipeTestSuite suite)
+{
+	foreach (string branch in new[] { "main", "version3" })
+		suite.Add("release/named-branch-is-main/" + branch, () =>
+		{
+			int lookups = 0;
+			HarnessAssert.True(ReleasePolicy.IsMainBuild(branch, _ => { lookups++; return false; }), branch);
+			HarnessAssert.Equal(0, lookups, "ancestry lookups for a named branch");
+		});
+	suite.Add("release/other-branch-is-not-main-even-if-merged", () =>
+		HarnessAssert.True(!ReleasePolicy.IsMainBuild("feature", _ => true), "feature branch"));
+	foreach (string branch in new[] { "main", "version3" })
+		suite.Add("release/detached-head-on-" + branch + "-is-main", () =>
+			HarnessAssert.True(ReleasePolicy.IsMainBuild(ReleasePolicy.DETACHED_HEAD, b => b == branch), branch));
+	suite.Add("release/detached-head-elsewhere-is-not-main", () =>
+		HarnessAssert.True(!ReleasePolicy.IsMainBuild(ReleasePolicy.DETACHED_HEAD, _ => false), "detached"));
+
+	suite.Add("release/valid-release-has-no-problems", () =>
+		HarnessAssert.Equal(0, ReleasePolicy.FindReleaseProblems(ValidRelease()).Count, "problem count"));
+	AddProblemCase(suite, "not-public-release", f => f.IsPublicRelease = false, "public release");
+	AddProblemCase(suite, "missing-nuget-key", f => f.HasNuGetKey = false, "NUGET_API_KEY");
+	AddProblemCase(suite, "missing-chocolatey-key", f => f.HasChocolateyKey = false, "CHOCO_API_KEY");
+	AddProblemCase(suite, "missing-myget-key", f => f.HasMyGetKey = false, "MYGET_API_KEY");
+	AddProblemCase(suite, "missing-github-token", f => f.HasGitHubToken = false, "GITHUB_ACCESS_TOKEN");
+	AddProblemCase(suite, "milestone-with-open-issues", f => f.Milestone = new MilestoneInfo(2, 3), "open");
+	// CreateDraftRelease already fails, before Publish, when the milestone is missing or has no closed issues.
+	suite.Add("release/missing-milestone-left-to-draft-release", () =>
+	{
+		var facts = ValidRelease();
+		facts.Milestone = null;
+		HarnessAssert.Equal(0, ReleasePolicy.FindReleaseProblems(facts).Count, "problem count");
+	});
+	suite.Add("release/keys-only-for-package-types-built", () =>
+	{
+		var facts = ValidRelease();
+		facts.NeedsNuGetKey = facts.NeedsChocolateyKey = false;
+		facts.HasNuGetKey = facts.HasChocolateyKey = false;
+		HarnessAssert.Equal(0, ReleasePolicy.FindReleaseProblems(facts).Count, "problem count");
+	});
+	suite.Add("release/every-problem-is-reported", () =>
+	{
+		var facts = new ReleaseFacts { PackageVersion = "1.2.0", NeedsNuGetKey = true, NeedsChocolateyKey = true,
+			Milestone = new MilestoneInfo(1, 0) };
+		HarnessAssert.Equal(6, ReleasePolicy.FindReleaseProblems(facts).Count, "problem count");
+	});
+
+	const string milestones = "[{\"title\":\"1.2.0-beta.1\",\"open_issues\":1,\"closed_issues\":4}," +
+		"{\"title\":\"1.2.0\",\"open_issues\":0,\"closed_issues\":7}]";
+	suite.Add("release/milestone-found-by-exact-title", () =>
+	{
+		var milestone = ReleasePolicy.ParseMilestone(milestones, "1.2.0");
+		HarnessAssert.True(milestone != null, "milestone found");
+		HarnessAssert.Equal(0, milestone.OpenIssues, "open issues");
+		HarnessAssert.Equal(7, milestone.ClosedIssues, "closed issues");
+	});
+	suite.Add("release/missing-milestone-is-null", () =>
+		HarnessAssert.True(ReleasePolicy.ParseMilestone(milestones, "1.2") == null, "no milestone"));
+
+	suite.Add("release/target-checks-before-publishing", () =>
+	{
+		var expected = new[] { "DumpSettings", "CheckRelease", "Build", "Test", "Package",
+			"CreateDraftRelease", "Publish", "CreateProductionRelease", "PublishRelease" };
+		var actual = BuildTasks.ReleaseTask.Task.Dependencies.Select(d => d.Name).ToArray();
+		HarnessAssert.Equal(string.Join(",", expected), string.Join(",", actual), "Release dependencies");
+	});
+	suite.Add("release/continuous-integration-stops-at-myget", () =>
+	{
+		var actual = BuildTasks.ContinuousIntegrationTask.Task.Dependencies.Select(d => d.Name).Last();
+		HarnessAssert.Equal("PublishToMyGet", actual, "last CI dependency");
+	});
+}
+
+void AddProblemCase(RecipeTestSuite suite, string name, Action<ReleaseFacts> spoil, string fragment)
+{
+	suite.Add("release/problem/" + name, () =>
+	{
+		var facts = ValidRelease();
+		spoil(facts);
+		var problems = ReleasePolicy.FindReleaseProblems(facts);
+		HarnessAssert.Equal(1, problems.Count, "problem count");
+		HarnessAssert.True(problems[0].Contains(fragment), "problem names " + fragment + ": " + problems[0]);
+	});
+}
+
+ReleaseFacts ValidRelease() => new ReleaseFacts
+{
+	PackageVersion = "1.2.0",
+	BranchTag = "1.2.0",
+	IsPublicRelease = true,
+	NeedsNuGetKey = true,
+	HasNuGetKey = true,
+	NeedsChocolateyKey = true,
+	HasChocolateyKey = true,
+	HasMyGetKey = true,
+	HasGitHubToken = true,
+	Milestone = new MilestoneInfo(0, 5)
+};
+
+void RunAncestrySmoke()
+{
+	var repo = MakeAbsolute(Directory("artifacts")).Combine("git-" + Guid.NewGuid().ToString("N"));
+	try
+	{
+		EnsureDirectoryExists(repo);
+		Git(repo, "init -q");
+		Git(repo, "-c user.name=harness -c user.email=harness@example.invalid commit -q --allow-empty -m one");
+		Git(repo, "update-ref refs/remotes/origin/main HEAD");
+		Git(repo, "checkout -q --detach");
+		HarnessAssert.True(ReleasePolicy.HeadIsOnRemoteBranch(Context, repo, "main"), "tagged commit on main");
+		HarnessAssert.True(!ReleasePolicy.HeadIsOnRemoteBranch(Context, repo, "version3"), "missing branch");
+		Git(repo, "-c user.name=harness -c user.email=harness@example.invalid commit -q --allow-empty -m two");
+		HarnessAssert.True(!ReleasePolicy.HeadIsOnRemoteBranch(Context, repo, "main"), "commit not on main");
+	}
+	finally
+	{
+		if (DirectoryExists(repo)) DeleteDirectory(repo, new DeleteDirectorySettings { Recursive = true, Force = true });
+	}
+}
+
+void Git(DirectoryPath repo, string arguments)
+{
+	int exitCode = StartProcess("git", new ProcessSettings { Arguments = arguments, WorkingDirectory = repo });
+	if (exitCode != 0) throw new Exception("git " + arguments + " failed with exit code " + exitCode);
 }
 
 void AssertLookup(RecipeFixture fixture, RecipeSelector selector)

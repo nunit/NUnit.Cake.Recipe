@@ -36,6 +36,9 @@ public static class BuildTasks
 	public static CakeTaskBuilder PublishToNuGetTask { get; set; }
 	public static CakeTaskBuilder PublishToChocolateyTask { get; set; }
     public static CakeTaskBuilder PublishToLocalFeedTask { get; set; }
+	public static CakeTaskBuilder CheckReleaseTask { get; set; }
+	public static CakeTaskBuilder PublishReleaseTask { get; set; }
+	public static CakeTaskBuilder ReleaseTask { get; set; }
 	public static CakeTaskBuilder PublishSymbolsPackageTask { get; set; }
 
 	// Releasing
@@ -240,3 +243,24 @@ BuildTasks.ContinuousIntegrationTask = Task("ContinuousIntegration")
     .IsDependentOn("Package")
     .IsDependentOn("PublishToMyGet");
 
+BuildTasks.CheckReleaseTask = Task("CheckRelease")
+    .Description("Check that this run may make a public release, before anything is pushed")
+    .Does(() => ReleaseManager.CheckRelease());
+
+BuildTasks.PublishReleaseTask = Task("PublishRelease")
+    .Description("Publish the draft GitHub release")
+    .Does(() => ReleaseManager.PublishRelease());
+
+// Run by the Release workflow when a tag is pushed. CheckRelease stops the run
+// before anything is pushed unless every release condition is met.
+BuildTasks.ReleaseTask = Task("Release")
+    .Description("Build, test and package a tagged version, then publish it and create its GitHub release")
+    .IsDependentOn("DumpSettings")
+    .IsDependentOn("CheckRelease")
+    .IsDependentOn("Build")
+    .IsDependentOn("Test")
+    .IsDependentOn("Package")
+    .IsDependentOn("CreateDraftRelease")
+    .IsDependentOn("Publish")
+    .IsDependentOn("CreateProductionRelease")
+    .IsDependentOn("PublishRelease");
