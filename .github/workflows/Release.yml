@@ -1,0 +1,58 @@
+name: Release
+
+# Pushing a tag releases that version. The recipe's CheckRelease task stops the
+# run before anything is pushed unless the tagged commit is on main, the tag is a
+# public release version (stable, or a non-fractional beta or rc), the keys are
+# present and a milestone named for the version holds only closed issues.
+
+on:
+  push:
+    tags:
+      - '*'
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true # Disable the .NET logo
+  DOTNET_CLI_TELEMETRY_OPTOUT: true # Disable sending .NET CLI telemetry
+
+jobs:
+  Release:
+    name: Release
+    runs-on: windows-latest
+
+    env:
+      MYGET_API_KEY: ${{ secrets.PUBLISH_MYGET_ORG }}
+      NUGET_API_KEY: ${{ secrets.PUBLISH_NUGET_ORG }}
+      CHOCO_API_KEY: ${{ secrets.PUBLISH_CHOCOLATEY_ORG }}
+      GITHUB_ACCESS_TOKEN: ${{ secrets.GH_ACCESS_CP }}
+
+    steps:
+    # A full fetch includes origin/main, which CheckRelease needs to find the tagged commit.
+    - name: ⤵️ Checkout Source
+      uses: actions/checkout@v7
+      with:
+        fetch-depth: 0
+
+    - name: 🛠️ Setup .NET
+      uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: 10.0.x
+
+    - name: 🛠️ Install dotnet tools
+      run: dotnet tool restore
+
+    - name: 🧪 Check Release Tool Startup
+      run: dotnet tool run dotnet-gitreleasemanager -- showconfig --no-logo
+
+    - name: 🚀 Release
+      run: dotnet cake --target=Release --configuration=Release
+
+    - name: 💾 Upload Packages
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: Packages
+        path: packages/*.nupkg

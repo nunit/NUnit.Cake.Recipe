@@ -267,6 +267,85 @@ public static class ReleaseManager
 			new GitReleaseManagerExportSettings() { TagName = milestone, EnvironmentVariables = ToolEnvironment });
 	}
 
+	/// <summary>
+	/// Stops a release before anything is pushed, listing every problem found,
+	/// rather than letting the publishing tasks skip or fail part way through.
+	/// </summary>
+	public static void CheckRelease()
+	{
+		var packageTypes = BuildSettings.SelectedPackages.Select(p => p.PackageType).ToList();
+		var problems = new List<string>();
+
+		var facts = new ReleaseFacts
+		{
+			PackageVersion = BuildSettings.PackageVersion,
+			BranchTag = BuildSettings.BranchTag,
+			IsPublicRelease = BuildSettings.IsPublishToGitHubEnabled,
+			NeedsNuGetKey = packageTypes.Contains(PackageType.NuGet),
+			HasNuGetKey = !string.IsNullOrEmpty(BuildSettings.NuGetApiKey),
+			NeedsChocolateyKey = packageTypes.Contains(PackageType.Chocolatey),
+			HasChocolateyKey = !string.IsNullOrEmpty(BuildSettings.ChocolateyApiKey),
+			HasMyGetKey = !string.IsNullOrEmpty(BuildSettings.MyGetApiKey),
+			HasGitHubToken = !string.IsNullOrEmpty(BuildSettings.GitHubAccessToken)
+		};
+
+		try { facts.Milestone = FindMilestone(BuildSettings.PackageVersion); }
+		catch (Exception ex) { problems.Add("Unable to read the milestones from GitHub: " + ex.Message); }
+
+		problems.AddRange(ReleasePolicy.FindReleaseProblems(facts));
+
+		if (problems.Count > 0)
+		{
+			foreach (string problem in problems)
+				_context.Error(problem);
+			throw new Exception($"Release {BuildSettings.PackageVersion} stopped before publishing anything.");
+		}
+
+		_context.Information($"Release {BuildSettings.PackageVersion} passed all checks.");
+	}
+
+	private static MilestoneInfo FindMilestone(string title)
+	{
+		using (var client = new System.Net.Http.HttpClient())
+		{
+			client.DefaultRequestHeaders.UserAgent.ParseAdd("NUnit.Cake.Recipe");
+			client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+			string token = BuildSettings.GitHubAccessToken;
+			if (!string.IsNullOrEmpty(token))
+				client.DefaultRequestHeaders.Authorization =
+					new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+
+			for (int page = 1; ; page++)
+			{
+				string url = $"https://api.github.com/repos/{BuildSettings.GitHubOwner}/{BuildSettings.GitHubRepository}" +
+					$"/milestones?state=all&per_page=100&page={page}";
+				string json = client.GetStringAsync(url).GetAwaiter().GetResult();
+
+				var milestone = ReleasePolicy.ParseMilestone(json, title);
+				if (milestone != null || json.Trim() == "[]")
+					return milestone;
+			}
+		}
+	}
+
+	/// <summary>Publishes the draft GitHub release created earlier in the run.</summary>
+	public static void PublishRelease()
+	{
+		string tagName = BuildSettings.PackageVersion;
+
+		if (!BuildSettings.IsPublishToGitHubEnabled)
+			_context.Information("Skipping PublishRelease because this is not a production release");
+		else if (CommandLineOptions.NoPush)
+			_context.Information($"NoPush option skipping publication of GitHub release {tagName}");
+		else
+		{
+			_context.Information($"Publishing GitHub release {tagName}");
+			_context.GitReleaseManagerPublish(BuildSettings.GitHubAccessToken, BuildSettings.GitHubOwner,
+				BuildSettings.GitHubRepository, tagName,
+				new GitReleaseManagerPublishSettings() { EnvironmentVariables = ToolEnvironment });
+		}
+	}
+
 	public static void CreateProductionRelease()
 	{
 		if (!BuildSettings.IsPublishToGitHubEnabled)

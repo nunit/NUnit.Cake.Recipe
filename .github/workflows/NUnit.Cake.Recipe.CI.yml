@@ -12,8 +12,6 @@ on:
     paths-ignore:
       - '**/*.txt'
       - '**/*.md'
-  release:
-    types: [published]
 
 env:
   DOTNET_NOLOGO: true # Disable the .NET logo

@@ -219,7 +219,9 @@ public static class BuildSettings
 	public static string BranchName => Context.GitBranchCurrent(BuildSettings.ProjectDirectory).FriendlyName;
 	public static string BranchTag => Context.GitDescribe(BuildSettings.ProjectDirectory, GitDescribeStrategy.Tags);
 	public static bool IsLocalBranch => BranchName.StartsWith(LOCAL_BRANCH_PREFIX);
-	public static bool IsMainBranch => BranchName == "main" || BranchName == "version3";
+	// A run started by a tag checks out a detached HEAD, so its branch comes from ancestry.
+	public static bool IsMainBranch => ReleasePolicy.IsMainBuild(BranchName,
+		branch => ReleasePolicy.HeadIsOnRemoteBranch(Context, ProjectDirectory, branch));
 
 	// Versioning
 	public static BuildVersion BuildVersion { get; private set; }
