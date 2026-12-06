@@ -1,9 +1,14 @@
 name: Release
+run-name: Release ${{ github.ref_name }}
 
-# Pushing a tag releases that version. The recipe's CheckRelease task stops the
-# run before anything is pushed unless the tagged commit is on main, the tag is a
-# public release version (stable, or a non-fractional beta or rc), the keys are
-# present and a milestone named for the version holds only closed issues.
+# Pushing a tag releases that version. Push the new tag alone, with
+# `git push origin <tag>`: `git push --tags` starts a release for every local tag
+# that isn't on GitHub yet.
+#
+# The recipe's CheckRelease task stops the run before anything is pushed unless
+# the tagged commit is on main, the tag is a public release version (stable, or a
+# non-fractional beta or rc), the keys are present and a milestone named for the
+# version holds only closed issues.
 
 on:
   push:

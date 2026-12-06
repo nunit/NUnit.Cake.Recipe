@@ -73,6 +73,10 @@ version, not fractional, tagged on a commit on `main`), the keys needed for the 
 types being built are set, and the milestone named for the version has no open issues.
 A missing milestone is reported by `CreateDraftRelease`, which also runs before publishing.
 
+Push the new tag on its own, for example `git push origin 2.0.0-beta.7`. The
+workflow runs for every tag pushed, so `git push --tags` would start a release for
+each local tag that isn't on GitHub yet.
+
 The single-destination targets such as `PublishToNuGet` remain for recovery from a
 desktop after a failed release.
 
