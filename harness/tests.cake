@@ -236,6 +236,15 @@ void AddReleaseCases(RecipeTestSuite suite)
 	suite.Add("release/missing-milestone-is-null", () =>
 		HarnessAssert.True(ReleasePolicy.ParseMilestone(milestones, "1.2") == null, "no milestone"));
 
+	foreach (var (version, isPreRelease) in new[] { ("1.2.0-beta.3", true), ("1.2.0-rc.1", true), ("1.2.0", false) })
+		suite.Add("release/draft-release-settings/" + version, () =>
+		{
+			var settings = ReleasePolicy.DraftReleaseSettings("Sample", new BuildVersion(Context, version));
+			HarnessAssert.Equal("Sample " + version, settings.Name, "name");
+			HarnessAssert.Equal(version, settings.Milestone, "milestone");
+			HarnessAssert.Equal(isPreRelease, settings.Prerelease, "prerelease");
+		});
+
 	suite.Add("release/target-checks-before-publishing", () =>
 	{
 		var expected = new[] { "DumpSettings", "CheckRelease", "Build", "Test", "Package",
