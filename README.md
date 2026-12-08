@@ -80,6 +80,11 @@ each local tag that isn't on GitHub yet.
 The single-destination targets such as `PublishToNuGet` remain for recovery from a
 desktop after a failed release.
 
+## Workflow templates
+
+[templates/github-actions](https://github.com/nunit/NUnit.Cake.Recipe/tree/main/templates/github-actions) holds the standard CI and Release
+workflows for repositories that use this recipe, with notes on tailoring them.
+
 ## Supported Arguments
 
 The recipe supports a number of standard command-line arguments. Additional arguments may be

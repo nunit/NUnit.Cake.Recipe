@@ -1,0 +1,115 @@
+## TEMPLATE: continuous integration workflow for a repository built with
+## NUnit.Cake.Recipe. Save the tailored copy as .github/workflows/CI.yml.
+##
+## HOW TO TAILOR
+## - Replace each <TOKEN> with the value for the repository.
+## - Lines whose first non-blank characters are ## are tailoring notes,
+##   including this header and notes indented inside the YAML. Read each
+##   one, make the change it describes if it applies, then delete it. Keep
+##   the # comments: they explain the workflow to whoever maintains it.
+## - Everything without a ## note is meant to be the same in every repository.
+##   Change it in the template first, then in each repository, so they stay
+##   alike.
+## - If the repository already has a workflow that does this job, start from
+##   its values (SDK list, extra targets, upload paths) and delete it once the
+##   new file replaces it.
+##
+## Requires NUnit.Cake.Recipe 2.0.0-beta.6 or later (the #load line in
+## build.cake), and a .config/dotnet-tools.json that includes cake.tool.
+## See README.md beside this file.
+
+## <REPO_NAME> is the repository's name on GitHub, which is also the
+## githubRepository value in build.cake: for example NUnit.Engine.Api,
+## nunit-console or net80-pluggable-agent. A local clone's folder may differ.
+name: <REPO_NAME>.CI
+
+# Made from templates/github-actions/CI_Template.yml in NUnit.Cake.Recipe.
+
+# CI builds, tests and packages every push to main and every pull request,
+# and publishes builds of main to MyGet. Work on other branches is built
+# through its pull request. Releases are made by Release.yml
+# when a version tag is pushed.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    ## Changes to documentation alone don't need a build. Add other paths
+    ## here (and under pull_request) if the repository has them.
+    paths-ignore:
+      - '**/*.txt'
+      - '**/*.md'
+  pull_request:
+    paths-ignore:
+      - '**/*.txt'
+      - '**/*.md'
+
+# The workflow only reads the repository. Publishing uses the keys below.
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true # Disable the .NET logo
+  DOTNET_CLI_TELEMETRY_OPTOUT: true # Disable sending .NET CLI telemetry
+
+jobs:
+  ContinuousIntegration:
+    name: Continuous Integration
+    runs-on: windows-latest
+
+    # CI publishes only to MyGet. The nuget.org and Chocolatey keys and the
+    # GitHub token are needed only by Release.yml, so CI doesn't receive them.
+    env:
+      MYGET_API_KEY: ${{ secrets.PUBLISH_MYGET_ORG }}
+
+    steps:
+      # A full history lets the recipe work out the version from tags.
+      - name: ⤵️ Checkout Source
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      ## List the SDK that builds the repository (see global.json, if any) and
+      ## the .NET version of every runtime the tests run under: unit test
+      ## projects, and the runtimes the package tests use (see build.cake or
+      ## package-tests.cake). Include versions past end of life if tests still
+      ## run under them. A target framework that is only built, never run,
+      ## needs no entry: the build gets its reference pack from NuGet.
+      ## .NET Framework (net462) needs nothing on windows-latest. Don't rely
+      ## on what the runner image happens to have. A single version can go on
+      ## one line, for example: dotnet-version: 10.0.x
+      - name: 🛠️ Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      - name: 🛠️ Install dotnet tools
+        run: dotnet tool restore
+
+      ## ContinuousIntegration builds, runs the recipe's tests, packages and
+      ## publishes to MyGet. If build.cake defines its own test target that
+      ## CI should also run, put it first. For example, the console's TestAll
+      ## runs all of its test suites:
+      ##   dotnet cake --target=TestAll --target=ContinuousIntegration --configuration=Release
+      ## Add --verbosity=diagnostic temporarily when a build needs debugging.
+      - name: 🔨 Build, Test, Package and Publish to MyGet
+        run: dotnet cake --target=ContinuousIntegration --configuration=Release
+
+      ## Add paths for anything else worth keeping from a failed run, one per
+      ## line. The recipe writes package test results to packages/results/ and
+      ## the MSBuild binary log to build-results/. For example:
+      ##   path: |
+      ##     packages/*.nupkg
+      ##     packages/results/
+      ## Keep any further outputs the repository produces itself (such as
+      ## InternalTrace logs) in this one artifact, or in an upload step of
+      ## their own if they are large.
+      - name: 💾 Upload Packages
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Packages
+          path: packages/*.nupkg
