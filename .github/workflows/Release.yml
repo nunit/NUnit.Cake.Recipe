@@ -15,9 +15,18 @@ on:
     tags:
       - '*'
 
+# One release at a time in this repository. A tag pushed while a release is
+# running waits its turn (queue: max keeps every waiting run, rather than only
+# the latest), and a running release is never cancelled.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
+  queue: max
   cancel-in-progress: false
+
+# The workflow only reads the repository. Publishing, including the GitHub
+# release, uses the keys and token below.
+permissions:
+  contents: read
 
 env:
   DOTNET_NOLOGO: true # Disable the .NET logo
