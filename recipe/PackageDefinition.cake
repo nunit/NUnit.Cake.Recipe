@@ -46,7 +46,8 @@ public abstract class PackageDefinition
 
         PackageType = packageType;
         PackageId = id;
-        PackageVersion = packageVersion ?? BuildSettings.PackageVersion;
+        PackageVersion = packageVersion ??
+            (packageType == PackageType.Chocolatey ? BuildSettings.ChocolateyPackageVersion : BuildSettings.PackageVersion);
         PackageSource = source;
         BasePath = basePath ?? BuildSettings.OutputDirectory;
         PackageTitle = title ?? id;
