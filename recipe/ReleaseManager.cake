@@ -88,12 +88,20 @@ public static class ReleaseManager
     public static void PushNuGetPackage(FilePath packagePath, string apiKey, string url)
     {
         CheckPackageExists(packagePath);
-        _context.NuGetPush(packagePath, new NuGetPushSettings() { ApiKey = apiKey, Source = url });
+        _context.NuGetPush(packagePath, ReleasePolicy.NuGetPushSettings(apiKey, url));
     }
 
     public static void PushChocolateyPackage(FilePath packagePath, string apiKey, string url)
     {
         CheckPackageExists(packagePath);
+        string fileName = packagePath.GetFilenameWithoutExtension().ToString();
+        var (id, version) = ReleasePolicy.SplitPackageFileName(fileName);
+        if (PackageVersionExists(ReleasePolicy.PackageQueryUrl(url, id, version)))
+        {
+            _context.Information($"{id} {version} is already on {url}. Skipping it.");
+            return;
+        }
+
         _context.ChocolateyPush(packagePath, new ChocolateyPushSettings() { ApiKey = apiKey, Source = url });
     }
 
@@ -275,6 +283,8 @@ public static class ReleaseManager
 			PackageVersion = BuildSettings.PackageVersion,
 			BranchTag = BuildSettings.BranchTag,
 			IsPublicRelease = BuildSettings.IsPublishToGitHubEnabled,
+			IsMainBuild = BuildSettings.IsMainBranch,
+			IsFractionalPreRelease = BuildSettings.IsFractionalPreRelease,
 			NeedsNuGetKey = packageTypes.Contains(PackageType.NuGet),
 			HasNuGetKey = !string.IsNullOrEmpty(BuildSettings.NuGetApiKey),
 			NeedsChocolateyKey = packageTypes.Contains(PackageType.Chocolatey),
@@ -284,7 +294,14 @@ public static class ReleaseManager
 		};
 
 		try { facts.Milestone = FindMilestone(BuildSettings.PackageVersion); }
-		catch (Exception ex) { problems.Add("Unable to read the milestones from GitHub: " + ex.Message); }
+		catch (Exception ex)
+		{
+			facts.MilestoneLookupFailed = true;
+			problems.Add("Unable to read the milestones from GitHub: " + ex.Message);
+		}
+
+		try { facts.IsReleasePublished = IsReleasePublished(BuildSettings.PackageVersion); }
+		catch (Exception ex) { problems.Add("Unable to read the releases from GitHub: " + ex.Message); }
 
 		problems.AddRange(ReleasePolicy.FindReleaseProblems(facts));
 
@@ -298,17 +315,62 @@ public static class ReleaseManager
 		_context.Information($"Release {BuildSettings.PackageVersion} passed all checks.");
 	}
 
+	private static System.Net.Http.HttpClient CreateGitHubClient()
+	{
+		var client = new System.Net.Http.HttpClient();
+		client.DefaultRequestHeaders.UserAgent.ParseAdd("NUnit.Cake.Recipe");
+		client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+		string token = BuildSettings.GitHubAccessToken;
+		if (!string.IsNullOrEmpty(token))
+			client.DefaultRequestHeaders.Authorization =
+				new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+		return client;
+	}
+
+	/// <summary>
+	/// True if GitHub has a published release for the tag. GitHub's lookup by tag
+	/// returns only published releases, so a draft left by a failed run doesn't count.
+	/// </summary>
+	private static bool IsReleasePublished(string tag)
+	{
+		using (var client = CreateGitHubClient())
+		{
+			string url = $"https://api.github.com/repos/{BuildSettings.GitHubOwner}/{BuildSettings.GitHubRepository}" +
+				$"/releases/tags/{Uri.EscapeDataString(tag)}";
+			var response = client.GetAsync(url).GetAwaiter().GetResult();
+			if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+				return false;
+			response.EnsureSuccessStatusCode();
+			return true;
+		}
+	}
+
+	/// <summary>
+	/// True if the feed answers that it has the package version. Any other answer, or a
+	/// failed request, gives false, so the package is pushed as it would have been.
+	/// </summary>
+	private static bool PackageVersionExists(string queryUrl)
+	{
+		try
+		{
+			using (var client = new System.Net.Http.HttpClient())
+			{
+				client.DefaultRequestHeaders.UserAgent.ParseAdd("NUnit.Cake.Recipe");
+				var response = client.GetAsync(queryUrl).GetAwaiter().GetResult();
+				return response.StatusCode == System.Net.HttpStatusCode.OK;
+			}
+		}
+		catch (Exception ex)
+		{
+			_context.Warning($"Unable to check {queryUrl}: {ex.Message}");
+			return false;
+		}
+	}
+
 	private static MilestoneInfo FindMilestone(string title)
 	{
-		using (var client = new System.Net.Http.HttpClient())
+		using (var client = CreateGitHubClient())
 		{
-			client.DefaultRequestHeaders.UserAgent.ParseAdd("NUnit.Cake.Recipe");
-			client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
-			string token = BuildSettings.GitHubAccessToken;
-			if (!string.IsNullOrEmpty(token))
-				client.DefaultRequestHeaders.Authorization =
-					new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
-
 			for (int page = 1; ; page++)
 			{
 				string url = $"https://api.github.com/repos/{BuildSettings.GitHubOwner}/{BuildSettings.GitHubRepository}" +

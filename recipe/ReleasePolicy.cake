@@ -20,6 +20,13 @@ public class ReleaseFacts
 	public string BranchTag { get; set; }
 	// From the recipe's own publishing policy, IsPublishToGitHubEnabled.
 	public bool IsPublicRelease { get; set; }
+	// Used only to say why a run isn't a public release.
+	public bool IsMainBuild { get; set; }
+	public bool IsFractionalPreRelease { get; set; }
+	// True if GitHub already has a published (not draft) release for the version.
+	public bool IsReleasePublished { get; set; }
+	// True if the milestones couldn't be read, so the milestone checks are skipped.
+	public bool MilestoneLookupFailed { get; set; }
 	public bool NeedsNuGetKey { get; set; }
 	public bool HasNuGetKey { get; set; }
 	public bool NeedsChocolateyKey { get; set; }
@@ -68,10 +75,10 @@ public static class ReleasePolicy
 	}
 
 	/// <summary>
-	/// Lists every reason the run may not release. Empty means it may. Only covers
-	/// what the publishing tasks would otherwise find part way through: whether the
-	/// recipe's policy treats this as a public release, the keys, and open issues.
-	/// A missing milestone is left to CreateDraftRelease, which runs before Publish.
+	/// Lists every reason the run may not release. Empty means it may. Covers what the
+	/// later tasks would otherwise find part way through: whether the recipe's policy
+	/// treats this as a public release, the keys, the milestone the release notes come
+	/// from, and a release that is already published.
 	/// </summary>
 	public static IList<string> FindReleaseProblems(ReleaseFacts facts)
 	{
@@ -79,8 +86,7 @@ public static class ReleasePolicy
 		string version = facts.PackageVersion;
 
 		if (!facts.IsPublicRelease)
-			problems.Add($"{version} is not a public release: it must be a stable, beta or rc version, " +
-				$"not fractional, tagged on a commit on main (git describe gives {facts.BranchTag ?? "nothing"}).");
+			problems.Add(NotPublicReason(facts));
 
 		if (facts.NeedsNuGetKey && !facts.HasNuGetKey)
 			problems.Add("NUGET_API_KEY is not set.");
@@ -91,10 +97,44 @@ public static class ReleasePolicy
 		if (!facts.HasGitHubToken)
 			problems.Add("GITHUB_ACCESS_TOKEN is not set.");
 
-		if (facts.Milestone != null && facts.Milestone.OpenIssues > 0)
-			problems.Add($"Milestone {version} still has {facts.Milestone.OpenIssues} open issue(s).");
+		if (!facts.MilestoneLookupFailed)
+		{
+			if (facts.Milestone == null)
+				problems.Add($"There is no milestone named {version}. The release notes come from it.");
+			else
+			{
+				if (facts.Milestone.OpenIssues > 0)
+					problems.Add($"Milestone {version} still has {facts.Milestone.OpenIssues} open issue(s).");
+				if (facts.Milestone.ClosedIssues == 0)
+					problems.Add($"Milestone {version} has no closed issue, so there are no release notes.");
+			}
+		}
+
+		if (facts.IsReleasePublished)
+			problems.Add($"GitHub release {version} is already published. Release a new version instead.");
 
 		return problems;
+	}
+
+	/// <summary>Says which of the recipe's public-release conditions the run fails.</summary>
+	public static string NotPublicReason(ReleaseFacts facts)
+	{
+		string version = facts.PackageVersion;
+		string start = $"{version} is not a public release: ";
+
+		if (facts.BranchTag != version)
+			return start + $"it isn't tagged on this commit (git describe gives {facts.BranchTag ?? "nothing"}).";
+		if (!facts.IsMainBuild)
+			return start + "the tagged commit isn't on main on GitHub. Push main before the tag, then " +
+				"delete the tag on GitHub and push it again.";
+		if (facts.IsFractionalPreRelease)
+			return start + "it is a fractional version, which is published only to MyGet.";
+
+		int dash = version.IndexOf('-');
+		if (dash < 0)
+			return start + "it doesn't meet the recipe's release conditions.";
+		string label = version.Substring(dash + 1).Split('.')[0];
+		return start + $"label {label} isn't one we release. Use a stable, beta or rc version.";
 	}
 
 	/// <summary>
@@ -109,6 +149,36 @@ public static class ReleasePolicy
 			Milestone = version.PackageVersion,
 			Prerelease = version.IsPreRelease
 		};
+	}
+
+	/// <summary>
+	/// Settings for pushing a NuGet package. A version the feed already has is skipped, so
+	/// a release can be run again after a partial failure, and CI and Release can both
+	/// push the same version to MyGet.
+	/// </summary>
+	public static NuGetPushSettings NuGetPushSettings(string apiKey, string source) =>
+		new NuGetPushSettings() { ApiKey = apiKey, Source = source, SkipDuplicate = true };
+
+	/// <summary>
+	/// The feed URL that answers whether a package version exists, for a Chocolatey push URL.
+	/// choco push has no option to skip a version the feed already has.
+	/// </summary>
+	public static string PackageQueryUrl(string pushUrl, string id, string version)
+	{
+		string queryBase = new Uri(pushUrl).Host == "push.chocolatey.org"
+			? "https://community.chocolatey.org/api/v2/"
+			: pushUrl.TrimEnd('/') + "/";
+
+		return queryBase + $"Packages(Id='{id}',Version='{version}')";
+	}
+
+	/// <summary>Splits a package file name such as my-package.1.2.0-beta001 into id and version.</summary>
+	public static (string id, string version) SplitPackageFileName(string fileName)
+	{
+		var match = System.Text.RegularExpressions.Regex.Match(fileName, @"^(.+?)\.(\d+\.\d+\.\d+.*)$");
+		if (!match.Success)
+			throw new InvalidOperationException($"Can't find the version in package file name {fileName}.");
+		return (match.Groups[1].Value, match.Groups[2].Value);
 	}
 
 	/// <summary>Finds a milestone by exact title in GitHub's milestones JSON. Null if absent.</summary>
