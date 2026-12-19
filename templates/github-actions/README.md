@@ -36,11 +36,37 @@ console runner and the packages they depend on. Each repository has two workflow
 
 ## Making a release
 
-Create a milestone named for the version (for example `4.0.0-beta.7`), close or move its
-issues, then tag the release commit on `main` and push that tag alone:
+Create a milestone named for the version (for example `4.0.0-beta.7`) and close or move its
+issues. Then tag the release commit on `main`.
+
+The release commit must be on GitHub's `main` before the tag arrives. A tag push builds the
+tag itself, with no branch, and the recipe counts it as a build of `main` only if the tagged
+commit is already part of `origin/main`. If the tag gets there first, `CheckRelease` stops the
+run with "is not a public release", and pushing `main` afterwards runs only CI.
+
+Either push `main` first, then the tag alone:
 
 ```
 git tag 4.0.0-beta.7
+git push origin main
+git push origin 4.0.0-beta.7
+```
+
+or push both together. With `--atomic`, GitHub updates both or neither, so the tagged commit is
+on `main` when the release starts:
+
+```
+git tag 4.0.0-beta.7
+git push --atomic origin main 4.0.0-beta.7
+```
+
+Don't use `git push --tags`: it starts a release for every local tag that isn't on GitHub yet.
+
+If a release stopped because the tag arrived first, push `main`, then delete the tag on GitHub
+and push it again:
+
+```
+git push origin :refs/tags/4.0.0-beta.7
 git push origin 4.0.0-beta.7
 ```
 
