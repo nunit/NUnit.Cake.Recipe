@@ -198,18 +198,24 @@ void AddReleaseCases(RecipeTestSuite suite)
 	suite.Add("release/valid-release-has-no-problems", () =>
 		HarnessAssert.Equal(0, ReleasePolicy.FindReleaseProblems(ValidRelease()).Count, "problem count"));
 	AddProblemCase(suite, "not-public-release", f => f.IsPublicRelease = false, "public release");
+	// The not-public problem says which condition failed.
+	AddProblemCase(suite, "not-public/version-not-tagged-here",
+		f => { f.IsPublicRelease = false; f.BranchTag = "1.1.0-3-gabc1234"; }, "isn't tagged on this commit");
+	AddProblemCase(suite, "not-public/tag-arrived-before-main",
+		f => { f.IsPublicRelease = false; f.IsMainBuild = false; }, "Push main before the tag");
+	AddProblemCase(suite, "not-public/fractional-version",
+		f => { f.IsPublicRelease = false; f.PackageVersion = f.BranchTag = "1.2.0-beta.1.4"; f.IsFractionalPreRelease = true; }, "is a fractional version");
+	AddProblemCase(suite, "not-public/label-not-released",
+		f => { f.IsPublicRelease = false; f.PackageVersion = f.BranchTag = "1.2.0-alpha.1"; }, "label alpha isn't one we release");
 	AddProblemCase(suite, "missing-nuget-key", f => f.HasNuGetKey = false, "NUGET_API_KEY");
 	AddProblemCase(suite, "missing-chocolatey-key", f => f.HasChocolateyKey = false, "CHOCO_API_KEY");
 	AddProblemCase(suite, "missing-myget-key", f => f.HasMyGetKey = false, "MYGET_API_KEY");
 	AddProblemCase(suite, "missing-github-token", f => f.HasGitHubToken = false, "GITHUB_ACCESS_TOKEN");
 	AddProblemCase(suite, "milestone-with-open-issues", f => f.Milestone = new MilestoneInfo(2, 3), "open");
-	// CreateDraftRelease already fails, before Publish, when the milestone is missing or has no closed issues.
-	suite.Add("release/missing-milestone-left-to-draft-release", () =>
-	{
-		var facts = ValidRelease();
-		facts.Milestone = null;
-		HarnessAssert.Equal(0, ReleasePolicy.FindReleaseProblems(facts).Count, "problem count");
-	});
+	// CreateDraftRelease needs the milestone and a closed issue in it, so check them before the build.
+	AddProblemCase(suite, "missing-milestone", f => f.Milestone = null, "no milestone named 1.2.0");
+	AddProblemCase(suite, "milestone-without-closed-issues", f => f.Milestone = new MilestoneInfo(0, 0), "closed issue");
+	AddProblemCase(suite, "release-already-published", f => f.IsReleasePublished = true, "already published");
 	suite.Add("release/keys-only-for-package-types-built", () =>
 	{
 		var facts = ValidRelease();
@@ -221,7 +227,7 @@ void AddReleaseCases(RecipeTestSuite suite)
 	{
 		var facts = new ReleaseFacts { PackageVersion = "1.2.0", NeedsNuGetKey = true, NeedsChocolateyKey = true,
 			Milestone = new MilestoneInfo(1, 0) };
-		HarnessAssert.Equal(6, ReleasePolicy.FindReleaseProblems(facts).Count, "problem count");
+		HarnessAssert.Equal(7, ReleasePolicy.FindReleaseProblems(facts).Count, "problem count");
 	});
 
 	const string milestones = "[{\"title\":\"1.2.0-beta.1\",\"open_issues\":1,\"closed_issues\":4}," +
@@ -243,6 +249,36 @@ void AddReleaseCases(RecipeTestSuite suite)
 			HarnessAssert.Equal("Sample " + version, settings.Name, "name");
 			HarnessAssert.Equal(version, settings.Milestone, "milestone");
 			HarnessAssert.Equal(isPreRelease, settings.Prerelease, "prerelease");
+		});
+
+	// A re-run after a partial failure must not fail on versions it already published.
+	suite.Add("release/nuget-push-skips-duplicates", () =>
+	{
+		var settings = ReleasePolicy.NuGetPushSettings("key", "https://www.myget.org/F/nunit/api/v2");
+		HarnessAssert.True(settings.SkipDuplicate, "skip duplicate");
+		HarnessAssert.Equal("key", settings.ApiKey, "api key");
+		HarnessAssert.Equal("https://www.myget.org/F/nunit/api/v2", settings.Source, "source");
+	});
+	foreach (var (pushUrl, queryBase) in new[]
+	{
+		("https://www.myget.org/F/nunit/api/v2", "https://www.myget.org/F/nunit/api/v2/"),
+		("https://push.chocolatey.org/", "https://community.chocolatey.org/api/v2/")
+	})
+		suite.Add("release/chocolatey-existence-query/" + new Uri(pushUrl).Host, () =>
+			HarnessAssert.Equal(queryBase + "Packages(Id='sample-package',Version='1.2.0-beta001')",
+				ReleasePolicy.PackageQueryUrl(pushUrl, "sample-package", "1.2.0-beta001"), "query url"));
+
+	foreach (var (file, id, version) in new[]
+	{
+		("nunit-extension-net80-pluggable-agent.4.1.6-beta001", "nunit-extension-net80-pluggable-agent", "4.1.6-beta001"),
+		("NUnit.Extension.Net80PluggableAgent.4.1.6-beta.1", "NUnit.Extension.Net80PluggableAgent", "4.1.6-beta.1"),
+		("nunit-console-runner.4.0.0", "nunit-console-runner", "4.0.0")
+	})
+		suite.Add("release/package-file-name/" + file, () =>
+		{
+			var (actualId, actualVersion) = ReleasePolicy.SplitPackageFileName(file);
+			HarnessAssert.Equal(id, actualId, "id");
+			HarnessAssert.Equal(version, actualVersion, "version");
 		});
 
 	suite.Add("release/target-checks-before-publishing", () =>
@@ -276,6 +312,7 @@ ReleaseFacts ValidRelease() => new ReleaseFacts
 	PackageVersion = "1.2.0",
 	BranchTag = "1.2.0",
 	IsPublicRelease = true,
+	IsMainBuild = true,
 	NeedsNuGetKey = true,
 	HasNuGetKey = true,
 	NeedsChocolateyKey = true,
