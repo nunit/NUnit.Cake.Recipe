@@ -359,6 +359,98 @@ public static class ReleaseManager
 	/// True if the feed answers that it has the package version. Any other answer, or a
 	/// failed request, gives false, so the package is pushed as it would have been.
 	/// </summary>
+	/// <summary>
+	/// Stops unless everything the packages depend on is public, listing every problem. This
+	/// covers assemblies included from other packages as well as declared dependencies.
+	/// </summary>
+	public static void CheckDependencies()
+	{
+		var packed = new List<PackedPackage>();
+		foreach (var package in BuildSettings.SelectedPackages)
+		{
+			CheckPackageExists(package.PackageFilePath);
+			using (var stream = SIO.File.OpenRead(package.PackageFilePath))
+				packed.Add(ReleaseDependencies.ReadPackage(VersionId(package), stream));
+		}
+
+		var restored = _context.GetFiles(BuildSettings.SourceDirectory + "**/obj/project.assets.json")
+			.SelectMany(file => ReleaseDependencies.ReadAssetsFile(SIO.File.ReadAllText(file.FullPath)))
+			.Distinct()
+			.ToList();
+		if (restored.Count == 0 && packed.Any(p => p.Assemblies.Count > 0))
+			throw new Exception("Unable to check dependencies: no restored packages were found. Build the solution first.");
+
+		var hashes = new Dictionary<string, string>();
+		string HashFile(string path)
+		{
+			if (!hashes.TryGetValue(path, out string hash))
+			{
+				if (SIO.File.Exists(path))
+					using (var stream = SIO.File.OpenRead(path))
+						hash = ReleaseDependencies.Hash(stream);
+				hashes.Add(path, hash);
+			}
+			return hash;
+		}
+
+		var dependencies = packed.SelectMany(p =>
+			ReleaseDependencies.FindDeclared(p).Concat(ReleaseDependencies.FindBundled(p, restored, HashFile))).ToList();
+
+		using (var client = new System.Net.Http.HttpClient())
+		{
+			client.DefaultRequestHeaders.UserAgent.ParseAdd("NUnit.Cake.Recipe");
+			var report = ReleaseDependencies.Check(dependencies, BuildSettings.Packages.Select(VersionId),
+				package => AskFeed(client, package), ReleasePolicy.RequiresChocolateyDependencies);
+
+			foreach (string warning in report.Warnings)
+				_context.Warning(warning);
+			foreach (string problem in report.Problems)
+				_context.Error(problem);
+			if (report.Problems.Count > 0)
+				throw new Exception("Some dependencies aren't public. Use public versions of them before making a public release.");
+		}
+
+		_context.Information($"Checked the dependencies of {packed.Count} package(s). None prevents a public release.");
+
+		PackageVersionId VersionId(PackageDefinition package) =>
+			new PackageVersionId(package.PackageType, package.PackageId, package.PackageVersion);
+	}
+
+	// Tries more than once, so that a brief failure doesn't stop a release
+	private static FeedAnswer AskFeed(System.Net.Http.HttpClient client, PackageVersionId package)
+	{
+		const int ATTEMPTS = 3;
+		string url = ReleaseDependencies.FeedUrl(package);
+		string reason = "";
+
+		for (int attempt = 1; attempt <= ATTEMPTS; attempt++)
+		{
+			if (attempt > 1)
+				System.Threading.Thread.Sleep(2000);
+
+			try
+			{
+				using (var response = client.GetAsync(url).GetAwaiter().GetResult())
+				{
+					int status = (int)response.StatusCode;
+					var answer = package.Type == PackageType.Chocolatey
+						? ReleaseDependencies.ReadChocolateyAnswer(status)
+						: ReleaseDependencies.ReadNuGetAnswer(status, response.Content.ReadAsStringAsync().GetAwaiter().GetResult(), package.Version);
+					if (answer != FeedAnswer.Unknown)
+						return answer;
+					reason = $"status {status}";
+				}
+			}
+			catch (Exception ex) when (ex is System.Net.Http.HttpRequestException || ex is System.Threading.Tasks.TaskCanceledException)
+			{
+				reason = ex.Message;
+			}
+		}
+
+		_context.Warning($"No usable answer from {url}: {reason}");
+		return FeedAnswer.Unknown;
+	}
+
 	private static bool PackageVersionExists(string queryUrl)
 	{
 		try

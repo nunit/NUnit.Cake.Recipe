@@ -173,6 +173,7 @@ void RunCases()
 		});
 	}
 	AddReleaseCases(suite);
+	AddDependencyCases(suite);
 	suite.Run("artifacts/tests.xml");
 }
 
@@ -290,7 +291,7 @@ void AddReleaseCases(RecipeTestSuite suite)
 	suite.Add("release/target-checks-before-publishing", () =>
 	{
 		var expected = new[] { "DumpSettings", "CheckRelease", "Build", "Test", "Package",
-			"CreateDraftRelease", "Publish", "CreateProductionRelease", "PublishRelease" };
+			"CheckDependencies", "CreateDraftRelease", "Publish", "CreateProductionRelease", "PublishRelease" };
 		var actual = BuildTasks.ReleaseTask.Task.Dependencies.Select(d => d.Name).ToArray();
 		HarnessAssert.Equal(string.Join(",", expected), string.Join(",", actual), "Release dependencies");
 	});

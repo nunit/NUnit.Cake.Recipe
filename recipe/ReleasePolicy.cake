@@ -182,6 +182,12 @@ public static class ReleasePolicy
 	/// </summary>
 	public static bool PushesToChocolatey(bool isLocalBuild) => isLocalBuild || WORKFLOWS_PUSH_TO_CHOCOLATEY;
 
+	/// <summary>
+	/// True if a release must stop when a Chocolatey dependency isn't on chocolatey.org. For
+	/// now they only give warnings, because they may still be waiting to be pushed by hand.
+	/// </summary>
+	public static bool RequiresChocolateyDependencies => WORKFLOWS_PUSH_TO_CHOCOLATEY;
+
 	/// <summary>Splits a package file name such as my-package.1.2.0-beta001 into id and version.</summary>
 	public static (string id, string version) SplitPackageFileName(string fileName)
 	{
