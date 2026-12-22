@@ -58,9 +58,22 @@ public sealed class RecipeProcessRunner : IProcessRunner
 	public FakeProcess Process { get; } = new FakeProcess();
 	public List<ToolFixtureResult> Results { get; } = new List<ToolFixtureResult>();
 
+	/// <summary>Versions that can be installed. Null, the default, means no install is expected.</summary>
+	public string[] Installable { get; set; }
+	public List<string> InstallRequests { get; } = new List<string>();
+
 	/// <inheritdoc />
 	public IProcess Start(FilePath path, ProcessSettings settings)
 	{
+		string arguments = settings.Arguments.Render();
+		if (Installable != null && arguments.StartsWith("install "))
+		{
+			string version = arguments.Substring(arguments.IndexOf("-Version ") + 9).Split(' ')[0].Trim('"');
+			InstallRequests.Add(version);
+			var install = new FakeProcess();
+			install.SetExitCode(Installable.Contains(version) ? 0 : 1);
+			return install;
+		}
 		if (!settings.RedirectStandardOutput || !settings.Arguments.Render().StartsWith("list "))
 			throw new InvalidOperationException("Unexpected process request: " + path + " " + settings.Arguments.Render());
 		Results.Add(new ToolFixtureResult(path, settings));

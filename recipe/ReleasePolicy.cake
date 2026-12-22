@@ -188,21 +188,6 @@ public static class ReleasePolicy
 	/// </summary>
 	public static bool RequiresChocolateyDependencies => WORKFLOWS_PUSH_TO_CHOCOLATEY;
 
-	/// <summary>
-	/// Converts a version such as 4.0.0-beta.1 to the form our Chocolatey packages are published
-	/// in, 4.0.0-beta001. Any other version is returned unchanged. BuildSettings.ChocolateyPackageVersion
-	/// uses the same rule for the version being built.
-	/// </summary>
-	public static string ChocolateyVersion(string version)
-	{
-		var match = System.Text.RegularExpressions.Regex.Match(version ?? "", @"^([\d.]+-[A-Za-z]+)\.(\d+)(?:\.(\d+))?$");
-		if (!match.Success)
-			return version;
-
-		string result = $"{match.Groups[1].Value}{int.Parse(match.Groups[2].Value):000}";
-		return match.Groups[3].Success ? $"{result}-{int.Parse(match.Groups[3].Value):000}" : result;
-	}
-
 	/// <summary>Splits a package file name such as my-package.1.2.0-beta001 into id and version.</summary>
 	public static (string id, string version) SplitPackageFileName(string fileName)
 	{
