@@ -147,17 +147,18 @@ public static class BuildSettings
 
 	// This method allows the LocalPackages directory to be found in a parent directory of the project,
 	// so that multiple projects can share a single local feed when building locally. If not found, as
-	// is the case when building on a build server, it will be created in a default location.
-	private static string FindLocalPackagesDirectory()
+	// is the case when building on a build server, it will be created beside the project. The path is
+	// returned without "..", so that it matches a source mapping for this directory in NuGet.config.
+	public static string FindLocalPackagesDirectory(string projectDirectory)
 	{
-		for (var dir = new DirectoryInfo(ProjectDirectory); dir != null; dir = dir.Parent)
+		for (var dir = new DirectoryInfo(projectDirectory); dir != null; dir = dir.Parent)
 		{
 			string candidate = SIO.Path.Combine(dir.FullName, LOCAL_PACKAGES_DIR);
 			if (SIO.Directory.Exists(candidate))
-				return candidate;
+				return SIO.Path.GetFullPath(candidate);
 		}
 
-		return null;
+		return SIO.Path.GetFullPath(SIO.Path.Combine(projectDirectory, LOCAL_PACKAGES_DIR));
 	}
 
 	private static int CalcPackageTestLevel()
@@ -300,7 +301,7 @@ public static class BuildSettings
 		{
 			if (_localPackagesDirectory == null)
 			{
-				_localPackagesDirectory = FindLocalPackagesDirectory() ?? ProjectDirectory + "LOCAL_PACKAGES_DIR";
+				_localPackagesDirectory = FindLocalPackagesDirectory(ProjectDirectory);
 				if (!SIO.Directory.Exists(_localPackagesDirectory))
 					Context.CreateDirectory(_localPackagesDirectory);
 			}

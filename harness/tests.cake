@@ -174,6 +174,7 @@ void RunCases()
 	}
 	AddReleaseCases(suite);
 	AddDependencyCases(suite);
+	AddPackageTestingCases(suite);
 	suite.Run("artifacts/tests.xml");
 }
 

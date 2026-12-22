@@ -98,7 +98,7 @@ public static class ReleaseDependencies
 			.Where(d => d.version != "")
 			.Select(d => new ReleaseDependency(UsedBy(package), null,
 				new[] { new PackageVersionId(package.Package.Type, d.id,
-					package.Package.Type == PackageType.Chocolatey ? ChocolateyVersion(d.version) : d.version) }))
+					package.Package.Type == PackageType.Chocolatey ? ReleasePolicy.ChocolateyVersion(d.version) : d.version) }))
 			.ToList();
 	}
 
@@ -207,18 +207,6 @@ public static class ReleaseDependencies
 				.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(a => a, StringComparer.OrdinalIgnoreCase).ToList();
 			return assemblies.Count == 0 ? user.Key : $"{user.Key} (includes {string.Join(", ", assemblies)})";
 		}));
-
-	// The form our Chocolatey packages are published in. BuildSettings.ChocolateyPackageVersion
-	// uses the same rule for the version being built.
-	private static string ChocolateyVersion(string version)
-	{
-		var match = System.Text.RegularExpressions.Regex.Match(version, @"^([\d.]+-[A-Za-z]+)\.(\d+)(?:\.(\d+))?$");
-		if (!match.Success)
-			return version;
-
-		string result = $"{match.Groups[1].Value}{int.Parse(match.Groups[2].Value):000}";
-		return match.Groups[3].Success ? $"{result}-{int.Parse(match.Groups[3].Value):000}" : result;
-	}
 
 	private static bool IsAssembly(string fileName) =>
 		ASSEMBLY_EXTENSIONS.Any(ext => fileName.EndsWith(ext, StringComparison.OrdinalIgnoreCase));
