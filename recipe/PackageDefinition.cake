@@ -256,7 +256,7 @@ public abstract class PackageDefinition
 
         // Package was defined with one or more TestRunners. These
         // may or may not require installation.
-        var defaultRunners = TestRunners ?? new[] { TestRunner };
+        var defaultRunners = SelectRunners(TestRunners ?? new[] { TestRunner });
 
         // Preinstall all runners requiring installation
         InstallRunners(defaultRunners);
@@ -270,9 +270,9 @@ public abstract class PackageDefinition
 
             // Use runners from the test if provided, otherwise the default runners
             var runners = packageTest.TestRunners is not null && packageTest.TestRunners.Length > 0
-                ? packageTest.TestRunners
+                ? SelectRunners(packageTest.TestRunners)
                 : packageTest.TestRunner is not null
-                    ? [packageTest.TestRunner]
+                    ? SelectRunners([packageTest.TestRunner])
                     : defaultRunners;
             InstallRunners(runners);
 
@@ -290,13 +290,19 @@ public abstract class PackageDefinition
                     arguments += $" --trace:{CommandLineOptions.TraceLevel.Value}";
                 bool redirectOutput = packageTest.ExpectedOutput != null;
 
-                int rc = runner.RunPackageTest(arguments, redirectOutput);
+                // All runners use the same file, so make sure we don't read an earlier result
+                if (_context.FileExists(resultFile))
+                    _context.DeleteFile(resultFile);
 
-                var actualResult = packageTest.ExpectedResult != null ? new ActualResult(resultFile) : null;
+                int rc = runner.RunPackageTest(arguments, redirectOutput);
 
                 try
                 {
-                    var report = new PackageTestReport(packageTest, actualResult, runner);
+                    if (packageTest.ExpectedResult != null && !_context.FileExists(resultFile))
+                        throw new Exception($"No result file was written. The runner's return code was {rc}.");
+
+                    var actualResult = packageTest.ExpectedResult != null ? new ActualResult(resultFile) : null;
+                    var report = new PackageTestReport(packageTest, actualResult, runner, rc);
                     reporter.AddReport(report);
 
                     Console.WriteLine(report.Errors.Count == 0
@@ -305,7 +311,7 @@ public abstract class PackageDefinition
                 }
                 catch (Exception ex)
                 {
-                    reporter.AddReport(new PackageTestReport(packageTest, ex));
+                    reporter.AddReport(new PackageTestReport(packageTest, ex, runner));
 
                     Console.WriteLine("\nERROR: No result found!");
                 }
@@ -326,6 +332,18 @@ public abstract class PackageDefinition
 
         if (hadErrors)
             throw new Exception("One or more package tests had errors!");
+
+        // Leaves out any runners that can't test this type of package
+        IPackageTestRunner[] SelectRunners(IPackageTestRunner[] runners)
+        {
+            if (PackageType != PackageType.Chocolatey)
+                return runners;
+
+            var selected = runners.Where(r => r is not InstallableTestRunner installable || installable.CanTestChocolateyPackages).ToArray();
+            foreach (var runner in runners.Except(selected))
+                reporter.AddSkippedRunner(runner, "a dotnet tool can't use Chocolatey extensions.");
+            return selected;
+        }
     }
     
     protected virtual void InstallExtensions(ExtensionSpecifier[] extensionsNeeded)

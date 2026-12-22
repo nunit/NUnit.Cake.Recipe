@@ -59,7 +59,7 @@ public class OutputContainsCheck : OutputCheck
         int index = output.IndexOf(_expectedText);
         int textLength = _expectedText.Length;
         int outputLength = output.Length;
-        while (index >= 0 && index < output.Length - textLength)
+        while (index >= 0 && index <= outputLength - textLength)
         {
             ++found;
             index += textLength;

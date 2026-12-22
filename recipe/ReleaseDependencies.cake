@@ -97,8 +97,7 @@ public static class ReleaseDependencies
 			.Select(e => (id: (string)e.Attribute("id"), version: LowestVersion((string)e.Attribute("version"))))
 			.Where(d => d.version != "")
 			.Select(d => new ReleaseDependency(UsedBy(package), null,
-				new[] { new PackageVersionId(package.Package.Type, d.id,
-					package.Package.Type == PackageType.Chocolatey ? ReleasePolicy.ChocolateyVersion(d.version) : d.version) }))
+				new[] { new PackageVersionId(package.Package.Type, d.id, d.version) }))
 			.ToList();
 	}
 

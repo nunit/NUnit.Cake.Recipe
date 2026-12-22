@@ -123,6 +123,11 @@ public abstract class InstallableTestRunner : TestRunner
 	protected DirectoryPath ToolInstallDirectory => IsDotNetTool
 		? BuildSettings.ToolsDirectory
 		: BuildSettings.ToolsDirectory + $"{PackageId}.{Version}";
+
+	// No user can have a dotnet tool with chocolatey extensions, and its engine doesn't
+	// find them, so it isn't used to test chocolatey packages.
+	public bool CanTestChocolateyPackages => !IsDotNetTool;
+
 	protected bool IsInstalledAsTool =>
 		Context.DirectoryExists(ToolInstallDirectory);
 	
@@ -136,6 +141,13 @@ public abstract class InstallableTestRunner : TestRunner
 	{
 		Context.Information($"Installing runner {PackageId} {Version} to directory {installDirectory}");
 		InstallDirectory = installDirectory.Combine($"{PackageId}.{Version}");
+
+		// All dotnet tools share one directory, so look for the one we need
+		string toolStore = $".store/{PackageId.ToLowerInvariant()}";
+		if (IsDotNetTool && !Context.DirectoryExists($"{BuildSettings.ToolsDirectory}{toolStore}/{Version.ToLowerInvariant()}"))
+			throw new InvalidOperationException(
+				$"{PackageId} {Version} isn't installed as a dotnet tool. Add a #tool dotnet:?package= directive for that version.");
+
 		Context.CreateDirectory(InstallDirectory);
 
 		// If the runner package is already installed as a cake tool, we just copy it
@@ -143,7 +155,7 @@ public abstract class InstallableTestRunner : TestRunner
 			if (IsDotNetTool)
 			{
 				Context.CopyFileToDirectory(BuildSettings.ToolsDirectory + ExecutableRelativePath, InstallDirectory);
-				Context.CopyDirectory(BuildSettings.ToolsDirectory + ".store", InstallDirectory);
+				Context.CopyDirectory(BuildSettings.ToolsDirectory + toolStore, InstallDirectory.Combine(toolStore));
 			}
 			else
 				Context.CopyDirectory(ToolInstallDirectory, InstallDirectory);

@@ -46,7 +46,7 @@ void AddDependencyCases(RecipeTestSuite suite)
 				"<dependency id='One' version='1.0.0' /><group targetFramework='net8.0'><dependency id='Two' version='2.0.0-beta.1' /></group>" +
 				"</dependencies></metadata></package>";
 			var found = ReleaseDependencies.FindDeclared(new PackedPackage(subject with { Type = type }, nuspec, new List<PackedAssembly>()));
-			HarnessAssert.Equal($"{type} One 1.0.0;{type} Two 2.0.0-{(type == PackageType.Chocolatey ? "beta001" : "beta.1")}", Show(found.SelectMany(d => d.Sources)), "dependencies");
+			HarnessAssert.Equal($"{type} One 1.0.0;{type} Two 2.0.0-beta.1", Show(found.SelectMany(d => d.Sources)), "dependencies");
 			HarnessAssert.True(found.All(d => d.UsedBy == "Sample.Package 1.2.0" && d.BundledAssembly == null), "used by, not bundled");
 		});
 	foreach (var (range, version) in new[] { ("1.0.0", "1.0.0"), ("[1.0.0]", "1.0.0"), ("[1.0.0, 2.0.0)", "1.0.0") })
@@ -57,17 +57,13 @@ void AddDependencyCases(RecipeTestSuite suite)
 			HarnessAssert.Equal("NuGet One " + version, Show(found.SelectMany(d => d.Sources)), "lowest version");
 		});
 
-	// Our Chocolatey packages are published as 4.0.0-beta001, but a nuspec may ask for 4.0.0-beta.1
-	foreach (var (declared, published) in new[]
-	{
-		("4.0.0", "4.0.0"), ("4.0.0-beta.1", "4.0.0-beta001"), ("4.0.0-beta.102", "4.0.0-beta102"),
-		("4.0.1-alpha.0.4", "4.0.1-alpha000-004"), ("4.0.0-beta001", "4.0.0-beta001"), ("1.0.0-beta-2", "1.0.0-beta-2")
-	})
-		suite.Add("dependencies/chocolatey-version/" + declared, () =>
+	// Our Chocolatey packages are published as 4.0.0-beta001, so one that asks for 4.0.0-beta.1 is wrong and must be reported
+	foreach (string declared in new[] { "4.0.0", "4.0.0-beta001", "4.0.0-beta.1" })
+		suite.Add("dependencies/chocolatey-version-is-checked-as-declared/" + declared, () =>
 		{
 			string nuspec = $"<package><metadata><dependencies><dependency id='One' version='{declared}' /></dependencies></metadata></package>";
 			var found = ReleaseDependencies.FindDeclared(new PackedPackage(subject with { Type = PackageType.Chocolatey }, nuspec, new List<PackedAssembly>()));
-			HarnessAssert.Equal("Chocolatey One " + published, Show(found.SelectMany(d => d.Sources)), "published version");
+			HarnessAssert.Equal("Chocolatey One " + declared, Show(found.SelectMany(d => d.Sources)), "version");
 		});
 
 	// Bundled assemblies

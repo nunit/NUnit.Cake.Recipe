@@ -2,25 +2,48 @@
 
 void AddPackageTestingCases(RecipeTestSuite suite)
 {
-	// Extensions are given one version, but our Chocolatey packages use a different format for pre-releases
+	// Both packages of an extension have the same version, in the format each feed uses
+
+	ExtensionSpecifier Extension(string version) => new ExtensionSpecifier("Some.Extension", "some-extension", version);
+
 	foreach (var (version, chocoVersion) in new[]
 	{
-		("4.0.0", "4.0.0"), ("4.0.0-beta.1", "4.0.0-beta001"), ("4.0.1-alpha.0.4", "4.0.1-alpha000-004"),
-		("4.0.0-beta001", "4.0.0-beta001"), (null, null)
+		("4.0.0", "4.0.0"), ("4.0.0-beta.1", "4.0.0-beta001"), ("4.0.0-beta.102", "4.0.0-beta102"), ("4.0.1-alpha.0.4", "4.0.1-alpha000-004"),
+		("4.0.0-beta001", "4.0.0-beta001"), ("4.0.0-beta-2", "4.0.0-beta-2"), (null, null)
 	})
-	{
-		suite.Add("extension-version/chocolatey/" + (version ?? "none"), () =>
-			HarnessAssert.Equal(chocoVersion, new ExtensionSpecifier("Some.Extension", "some-extension", version).ChocoPackage.Version, "version"));
-		suite.Add("extension-version/nuget/" + (version ?? "none"), () =>
-			HarnessAssert.Equal(version, new ExtensionSpecifier("Some.Extension", "some-extension", version).NuGetPackage.Version, "version"));
-	}
+		suite.Add("extension-version/" + (version ?? "none"), () =>
+		{
+			foreach (var extension in new[] { Extension(version), Extension("9.9.9").SetVersion(version) })
+			{
+				HarnessAssert.Equal(version, extension.NuGetPackage.Version, "NuGet version");
+				HarnessAssert.Equal(chocoVersion, extension.ChocoPackage.Version, "Chocolatey version");
+			}
+		});
 
-	suite.Add("extension-version/dependency-check-finds-installed-chocolatey-package", () =>
+	suite.Add("extension-version/latest-release-in-both-formats", () =>
 	{
 		var fixture = new RecipeFixture(Context, PlatformFamily.Windows);
-		fixture.FileSystem.CreateDirectory(fixture.Packages.Combine("some-extension.4.0.0-beta001"));
-		var extension = new ExtensionSpecifier("Some.Extension", "some-extension", "4.0.0-beta.1");
-		HarnessAssert.True(HasDependencies(new[] { extension.ChocoPackage }).ApplyTo(fixture.TestDirectory), "dependency found");
+		fixture.Respond("Some.Extension 2.0.0-beta.1");
+		var latest = Extension("1.0.0").LatestReleaseIncludingPreReleases;
+		HarnessAssert.Equal("2.0.0-beta.1", latest.NuGetPackage.Version, "NuGet version");
+		HarnessAssert.Equal("2.0.0-beta001", latest.ChocoPackage.Version, "Chocolatey version");
+	});
+
+	foreach (var (installed, found) in new[] { ("4.0.0-beta001", true), ("4.0.0-beta002", false) })
+		suite.Add("extension-version/dependency-check-with-installed/" + installed, () =>
+		{
+			var fixture = new RecipeFixture(Context, PlatformFamily.Windows);
+			fixture.FileSystem.CreateDirectory(fixture.Packages.Combine("some-extension." + installed));
+			HarnessAssert.Equal(found, HasDependencies(new[] { Extension("4.0.0-beta.1").ChocoPackage }).ApplyTo(fixture.TestDirectory), "dependency found");
+		});
+
+	suite.Add("extension-version/install-uses-each-format", () =>
+	{
+		var fixture = new RecipeFixture(Context, PlatformFamily.Windows);
+		fixture.ProcessRunner.Installable = new[] { "4.0.0-beta.1", "4.0.0-beta001" };
+		Extension("4.0.0-beta.1").NuGetPackage.Install("C:/harness/install/");
+		Extension("4.0.0-beta.1").ChocoPackage.Install("C:/harness/install/");
+		HarnessAssert.Equal("4.0.0-beta.1,4.0.0-beta001", string.Join(",", fixture.ProcessRunner.InstallRequests), "versions requested");
 	});
 
 	// These use real directories, because the lookup does

@@ -236,45 +236,21 @@ public static class BuildSettings
 	public static string PreReleaseSuffix => BuildVersion.PreReleaseSuffix;
 
 	// Chocolatey.org does not yet support semver 2.0, so we have to use a legacy format
-	private static string _chocolateyPackageVersion;
-	public static string ChocolateyPackageVersion
+	public static string ChocolateyPackageVersion => ToChocolateyVersion(PackageVersion);
+
+	// Converts a version to the format we use for chocolatey packages. Use this for the version
+	// of any other chocolatey package, just as ChocolateyPackageVersion is used for our own.
+	// Our standard pre-releases are in the form <label> "." <num1> ["." <num2>]
+	// If anything else comes up, we just use the version as it is.
+	public static string ToChocolateyVersion(string version)
 	{
-		get
-		{
-			if (!IsPreRelease)
-				return PackageVersion;
+		var match = System.Text.RegularExpressions.Regex.Match(version ?? "",
+			@"^(\d+\.\d+\.\d+-[A-Za-z]+)\.(\d{1,9})(?:\.(\d{1,9}))?$");
+		if (!match.Success)
+			return version;
 
-			if (_chocolateyPackageVersion == null)
-			{
-				// Use PackageVersion as default
-				_chocolateyPackageVersion = PackageVersion;
-
-				var semver = SemVer;
-				var label = PreReleaseLabel;
-				var suffix = PreReleaseSuffix;
-				int num1, num2;
-
-				// Our standard pre-releases are in the form <label> "." <num1> ["." <num2>]
-				// If anything else comes up, we just use the default PackageVersion
-				if (!suffix.StartsWith(label + "."))
-					return _chocolateyPackageVersion;
-
-				suffix = suffix.Substring(label.Length + 1);
-				int dot2 = suffix.IndexOf('.');
-				if (dot2 > 0) // another dot?
-				{
-					if (int.TryParse(suffix.Substring(0, dot2), out num1) && int.TryParse(suffix.Substring(dot2 + 1), out num2))
-						_chocolateyPackageVersion = $"{semver}-{label}{num1:000}-{num2:000}";
-				}
-				else // just one dot
-				{
-					if (int.TryParse(suffix, out num1))
-						_chocolateyPackageVersion = $"{semver}-{label}{num1:000}";
-				}
-			}
-
-			return _chocolateyPackageVersion;
-		}
+		string result = $"{match.Groups[1].Value}{int.Parse(match.Groups[2].Value):000}";
+		return match.Groups[3].Success ? $"{result}-{int.Parse(match.Groups[3].Value):000}" : result;
 	}
 
 	// Standard Directory Structure - not changeable by user

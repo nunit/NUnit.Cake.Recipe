@@ -6,7 +6,7 @@ public class PackageTestReport
 	public List<string> Errors = new List<string>();
 	public List<string> Warnings = new List<string>();
 
-    public PackageTestReport(PackageTest test, ActualResult actualResult, IPackageTestRunner runner = null)
+    public PackageTestReport(PackageTest test, ActualResult actualResult, IPackageTestRunner runner = null, int returnCode = 0)
 	{
 		Test = test;
 		Result = actualResult;
@@ -14,6 +14,11 @@ public class PackageTestReport
 
 		var expectedResult = test.ExpectedResult;
 		var expectedOutput = test.ExpectedOutput;
+
+		// A return code the test declares must match. Otherwise, a negative code means that the
+		// runner failed, unless there's a result to check. Some expected results give one.
+		if (returnCode != test.ExpectedReturnCode && (test.ExpectedReturnCode != 0 || returnCode < 0 && expectedResult == null))
+			Errors.Add($"   Expected: Return Code = {test.ExpectedReturnCode} But was: {returnCode}");
 
 		if (expectedResult != null)
 		{
@@ -142,6 +147,7 @@ public class ResultReporter
 {
 	private string _packageName;
 	private List<PackageTestReport> _reports = new List<PackageTestReport>();
+	private List<string> _skippedRunners = new List<string>();
 
 	public ResultReporter(string packageName)
 	{
@@ -151,6 +157,13 @@ public class ResultReporter
 	public void AddReport(PackageTestReport report)
 	{
 		_reports.Add(report);
+	}
+
+	public void AddSkippedRunner(IPackageTestRunner runner, string reason)
+	{
+		string message = $"Skipped runner {runner.PackageId} {runner.Version}: {reason}";
+		if (!_skippedRunners.Contains(message))
+			_skippedRunners.Add(message);
 	}
 
 	public bool ReportResults(TextWriter writer)
@@ -171,6 +184,11 @@ public class ResultReporter
 			hasErrors |= report.Errors.Count > 0;
 			report.Display(++index, writer);
 		}
+
+		if (_skippedRunners.Count > 0)
+			writer.WriteLine();
+		foreach (string message in _skippedRunners)
+			writer.WriteLine(message);
 
 		return hasErrors;
 	}

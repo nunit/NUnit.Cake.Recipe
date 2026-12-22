@@ -11,6 +11,8 @@ public class PackageTest
 
     public string Description { get; set; }
     public string Arguments { get; set; }
+    // If set, the runner's return code must match. If not, a negative code is an
+    // error only when there's no ExpectedResult to check.
     public int ExpectedReturnCode { get; set; } = 0;
     public ExpectedResult ExpectedResult { get; set; }
     public OutputCheck[] ExpectedOutput { get; set; }
