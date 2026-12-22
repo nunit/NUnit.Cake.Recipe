@@ -19,6 +19,8 @@ public static class ReleaseManager
 	public static void Publish()
 	{
 		bool hadErrors = false;
+		bool pushesToChocolatey = ReleasePolicy.PushesToChocolatey(BuildSettings.IsLocalBuild);
+		var leftForChocolatey = new List<string>();
 
 		foreach (var package in BuildSettings.SelectedPackages)
 		{
@@ -32,7 +34,10 @@ public static class ReleaseManager
             bool publishToMyGet = BuildSettings.IsPublishToMyGetEnabled &&
 				(package.PackageType == PackageType.NuGet || package.PackageType == PackageType.Chocolatey);
 			bool publishToNuGet = BuildSettings.IsPublishToNuGetEnabled && package.PackageType == PackageType.NuGet;
-			bool publishToChocolatey = BuildSettings.IsPublishToChocolateyEnabled && package.PackageType == PackageType.Chocolatey;
+			bool isForChocolatey = BuildSettings.IsPublishToChocolateyEnabled && package.PackageType == PackageType.Chocolatey;
+			bool publishToChocolatey = isForChocolatey && pushesToChocolatey;
+			if (isForChocolatey && !pushesToChocolatey)
+				leftForChocolatey.Add(packageName);
 			bool addToLocalFeed = (package.PackageType == PackageType.NuGet || package.PackageType == PackageType.Chocolatey) && BuildSettings.IsPublishToLocalFeedEnabled;
 
             // If --nopush was specified, give a detailed message showing what would have been pushed
@@ -80,6 +85,10 @@ public static class ReleaseManager
                 hadErrors = true;
             }
         }
+
+		if (leftForChocolatey.Count > 0)
+			_context.Warning($"Not pushed to chocolatey.org: {string.Join(", ", leftForChocolatey)}. " +
+				$"After the release, check out tag {BuildSettings.PackageVersion}, build the packages and run the PublishToChocolatey target.");
 
 		if (hadErrors)
 			throw new Exception("One of the publishing steps failed.");
@@ -287,7 +296,8 @@ public static class ReleaseManager
 			IsFractionalPreRelease = BuildSettings.IsFractionalPreRelease,
 			NeedsNuGetKey = packageTypes.Contains(PackageType.NuGet),
 			HasNuGetKey = !string.IsNullOrEmpty(BuildSettings.NuGetApiKey),
-			NeedsChocolateyKey = packageTypes.Contains(PackageType.Chocolatey),
+			NeedsChocolateyKey = packageTypes.Contains(PackageType.Chocolatey) &&
+				ReleasePolicy.PushesToChocolatey(BuildSettings.IsLocalBuild),
 			HasChocolateyKey = !string.IsNullOrEmpty(BuildSettings.ChocolateyApiKey),
 			HasMyGetKey = !string.IsNullOrEmpty(BuildSettings.MyGetApiKey),
 			HasGitHubToken = !string.IsNullOrEmpty(BuildSettings.GitHubAccessToken)

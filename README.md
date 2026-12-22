@@ -67,6 +67,11 @@ It builds, tests and packages the tagged version, creates a draft GitHub release
 the milestone, publishes the packages to MyGet, NuGet and Chocolatey, attaches them to
 the release, closes the milestone and publishes the release.
 
+For now, a release run by a workflow doesn't push packages to chocolatey.org, because the
+key it uses can't push all of them. Everything else is done, and the log names the packages
+left. To push them, check out the tag, run the `Package` target and then `PublishToChocolatey`,
+with your own key in `CHOCO_API_KEY`.
+
 Before anything is pushed, `CheckRelease` stops the run, listing every problem, unless
 the recipe's publishing policy treats the run as a public release (a stable, `beta` or `rc`
 version, not fractional, tagged on a commit on `main`), the keys needed for the package

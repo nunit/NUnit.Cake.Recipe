@@ -172,6 +172,16 @@ public static class ReleasePolicy
 		return queryBase + $"Packages(Id='{id}',Version='{version}')";
 	}
 
+	// TEMPORARY: set to true, or remove with PushesToChocolatey, once the key the release
+	// workflows use can push all our packages to chocolatey.org. Until then it gets a 403.
+	private static readonly bool WORKFLOWS_PUSH_TO_CHOCOLATEY = false;
+
+	/// <summary>
+	/// True if Publish pushes packages to chocolatey.org. A release run by a workflow doesn't
+	/// for now: the packages are pushed afterwards, by a local run of PublishToChocolatey.
+	/// </summary>
+	public static bool PushesToChocolatey(bool isLocalBuild) => isLocalBuild || WORKFLOWS_PUSH_TO_CHOCOLATEY;
+
 	/// <summary>Splits a package file name such as my-package.1.2.0-beta001 into id and version.</summary>
 	public static (string id, string version) SplitPackageFileName(string fileName)
 	{

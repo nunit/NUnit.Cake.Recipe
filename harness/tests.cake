@@ -281,6 +281,12 @@ void AddReleaseCases(RecipeTestSuite suite)
 			HarnessAssert.Equal(version, actualVersion, "version");
 		});
 
+	// Temporary: the workflows' key can't push all packages, so they are pushed by hand after a release.
+	suite.Add("release/workflow-does-not-push-to-chocolatey", () =>
+		HarnessAssert.True(!ReleasePolicy.PushesToChocolatey(isLocalBuild: false), "pushed by a workflow"));
+	suite.Add("release/local-build-pushes-to-chocolatey", () =>
+		HarnessAssert.True(ReleasePolicy.PushesToChocolatey(isLocalBuild: true), "pushed by a local build"));
+
 	suite.Add("release/target-checks-before-publishing", () =>
 	{
 		var expected = new[] { "DumpSettings", "CheckRelease", "Build", "Test", "Package",
