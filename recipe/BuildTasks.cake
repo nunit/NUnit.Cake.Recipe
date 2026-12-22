@@ -37,6 +37,7 @@ public static class BuildTasks
 	public static CakeTaskBuilder PublishToChocolateyTask { get; set; }
     public static CakeTaskBuilder PublishToLocalFeedTask { get; set; }
 	public static CakeTaskBuilder CheckReleaseTask { get; set; }
+	public static CakeTaskBuilder CheckDependenciesTask { get; set; }
 	public static CakeTaskBuilder PublishReleaseTask { get; set; }
 	public static CakeTaskBuilder ReleaseTask { get; set; }
 	public static CakeTaskBuilder PublishSymbolsPackageTask { get; set; }
@@ -247,6 +248,11 @@ BuildTasks.CheckReleaseTask = Task("CheckRelease")
     .Description("Check that this run may make a public release, before anything is pushed")
     .Does(() => ReleaseManager.CheckRelease());
 
+BuildTasks.CheckDependenciesTask = Task("CheckDependencies")
+    .Description("Check that everything the packages depend on is public")
+    .IsDependentOn("Package")
+    .Does(() => ReleaseManager.CheckDependencies());
+
 BuildTasks.PublishReleaseTask = Task("PublishRelease")
     .Description("Publish the draft GitHub release")
     .Does(() => ReleaseManager.PublishRelease());
@@ -260,6 +266,7 @@ BuildTasks.ReleaseTask = Task("Release")
     .IsDependentOn("Build")
     .IsDependentOn("Test")
     .IsDependentOn("Package")
+    .IsDependentOn("CheckDependencies")
     .IsDependentOn("CreateDraftRelease")
     .IsDependentOn("Publish")
     .IsDependentOn("CreateProductionRelease")

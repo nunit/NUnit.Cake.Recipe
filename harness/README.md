@@ -39,7 +39,7 @@ recipe's normal setup; no packaging or publishing target runs.
 
 | Target | Coverage | Report |
 | --- | --- | --- |
-| `Harness-Tests` | Deferred dependency checks, exact package IDs and versions, source/prerelease options, extension selectors, unresolved lookups, tool failures, unversioned checks and package-verification failure propagation | `harness/artifacts/tests.xml` |
+| `Harness-Tests` | Deferred dependency checks, exact package IDs and versions, source/prerelease options, extension selectors, unresolved lookups, tool failures, unversioned checks, package-verification failure propagation and the check that a release's dependencies are public | `harness/artifacts/tests.xml` |
 | `Harness-Smoke` | Full source loading, recipe setup, Cake target execution, real filesystem package verification (including expected failure), and read-only startup of the Cake-installed release tool | `harness/artifacts/smoke.xml` |
 
 Reports use JUnit XML. Every behavior case runs before the target fails for any
