@@ -19,6 +19,14 @@ public static class PackageReleaseManager
             var packagePath = BuildSettings.PackageDirectory + packageName;
 			var packageType = package.PackageType;
 
+			// Only NuGet and Chocolatey packages can be pushed to a feed. A zip package may have
+			// the same id as a NuGet package, which would then be pushed a second time.
+			if (packageType != PackageType.NuGet && packageType != PackageType.Chocolatey)
+			{
+				_context.Information($"{package.PackageFileName} is not published to any package feed");
+				continue;
+			}
+
 			bool publishToMyGet = BuildSettings.ShouldPublishToMyGet;
 			bool publishToNuGet = BuildSettings.ShouldPublishToNuGet && packageType == PackageType.NuGet;
 			bool publishToChocolatey = BuildSettings.ShouldPublishToChocolatey && packageType == PackageType.Chocolatey;
