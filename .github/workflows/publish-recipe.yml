@@ -3,7 +3,10 @@
 on:
   workflow_dispatch:
   pull_request:
+  # Publishing a release also pushes its tag. Leaving tags out avoids a second run.
   push:
+    branches:
+      - '**'
   release:
     types: [published]
 
