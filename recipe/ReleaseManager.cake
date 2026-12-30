@@ -21,6 +21,7 @@ public static class ReleaseManager
 		bool hadErrors = false;
 		bool pushesToChocolatey = ReleasePolicy.PushesToChocolatey(BuildSettings.IsLocalBuild);
 		var leftForChocolatey = new List<string>();
+		var pushedToMyGet = new List<(string id, string version)>();
 
 		foreach (var package in BuildSettings.SelectedPackages)
 		{
@@ -65,10 +66,14 @@ public static class ReleaseManager
                 //ApplyReleaseTagToBuild(PackageVersion);
 
 				if (publishToMyGet)
+				{
 					if (isNuGet)
 						PushNuGetPackage(packagePath, BuildSettings.MyGetApiKey, BuildSettings.MyGetPushUrl);
 					else
 						PushChocolateyPackage(packagePath, BuildSettings.MyGetApiKey, BuildSettings.MyGetPushUrl);
+
+					pushedToMyGet.Add((package.PackageId, package.PackageVersion));
+				}
 
 				if (publishToNuGet)
 					PushNuGetPackage(packagePath, BuildSettings.NuGetApiKey, BuildSettings.NuGetPushUrl);
@@ -90,8 +95,37 @@ public static class ReleaseManager
 			_context.Warning($"Not pushed to chocolatey.org: {string.Join(", ", leftForChocolatey)}. " +
 				$"After the release, check out tag {BuildSettings.PackageVersion}, build the packages and run the PublishToChocolatey target.");
 
+		// Even after an error, because the packages already pushed still need pinning.
+		if (ReleasePolicy.NeedsPinning(BuildSettings.IsPublishToGitHubEnabled, BuildSettings.IsPreRelease) && pushedToMyGet.Count > 0)
+			ReportPinLinks(pushedToMyGet);
+
 		if (hadErrors)
 			throw new Exception("One of the publishing steps failed.");
+	}
+
+	/// <summary>
+	/// Gives a maintainer the links that pin the packages on MyGet, in the log and,
+	/// in a workflow, in the run's summary.
+	/// </summary>
+	private static void ReportPinLinks(IEnumerable<(string id, string version)> packages)
+	{
+		_context.Information("Sign in to MyGet and open each link to pin the package, so MyGet doesn't delete it:");
+		foreach (var (id, version) in packages)
+			_context.Information($"  {ReleasePolicy.MyGetPinUrl(BuildSettings.MyGetPushUrl, id, version)}");
+
+		var gitHubActions = _context.GitHubActions();
+		if (!gitHubActions.IsRunningOnGitHubActions)
+			return;
+
+		try
+		{
+			gitHubActions.Commands.SetStepSummary(ReleasePolicy.PinSummary(BuildSettings.MyGetPushUrl, packages));
+		}
+		catch (Exception ex)
+		{
+			// The packages are published and the links are in the log, so don't stop the release.
+			_context.Warning("Unable to write the MyGet pin links to the run's summary: " + ex.Message);
+		}
 	}
 
     public static void PushNuGetPackage(FilePath packagePath, string apiKey, string url)

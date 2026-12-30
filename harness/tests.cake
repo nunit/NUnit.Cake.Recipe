@@ -284,6 +284,26 @@ void AddReleaseCases(RecipeTestSuite suite)
 			HarnessAssert.Equal(version, actualVersion, "version");
 		});
 
+	// MyGet deletes unpinned pre-releases, and they can be pinned only from its web site.
+	const string MYGET_PUSH_URL = "https://www.myget.org/F/nunit/api/v2";
+	suite.Add("release/myget-pin-link", () =>
+		HarnessAssert.Equal("https://www.myget.org/Package/PinPackage/nunit?packageType=nuget" +
+			"&packageId=NUnit.Sample&packageVersion=1.2.0-beta.1&packageTitle=NUnit.Sample",
+			ReleasePolicy.MyGetPinUrl(MYGET_PUSH_URL, "NUnit.Sample", "1.2.0-beta.1"), "pin link"));
+	suite.Add("release/myget-pin-summary-lists-each-package", () =>
+	{
+		string summary = ReleasePolicy.PinSummary(MYGET_PUSH_URL,
+			new[] { ("NUnit.Sample", "1.2.0-beta.1"), ("nunit-sample", "1.2.0-beta001") });
+		var links = summary.Split('\n').Where(line => line.StartsWith("- ")).ToArray();
+		HarnessAssert.Equal(2, links.Length, "link count");
+		HarnessAssert.Equal("- [nunit-sample 1.2.0-beta001](" +
+			ReleasePolicy.MyGetPinUrl(MYGET_PUSH_URL, "nunit-sample", "1.2.0-beta001") + ")", links[1], "second link");
+	});
+	foreach (var (isPublicRelease, isPreRelease, expected) in new[]
+		{ (true, true, true), (true, false, false), (false, true, false) })
+		suite.Add($"release/needs-pinning/public={isPublicRelease},prerelease={isPreRelease}", () =>
+			HarnessAssert.Equal(expected, ReleasePolicy.NeedsPinning(isPublicRelease, isPreRelease), "needs pinning"));
+
 	// Temporary: the workflows' key can't push all packages, so they are pushed by hand after a release.
 	suite.Add("release/workflow-does-not-push-to-chocolatey", () =>
 		HarnessAssert.True(!ReleasePolicy.PushesToChocolatey(isLocalBuild: false), "pushed by a workflow"));

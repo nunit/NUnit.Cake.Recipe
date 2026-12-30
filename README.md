@@ -72,6 +72,10 @@ key it uses can't push all of them. Everything else is done, and the log names t
 left. To push them, check out the tag, run the `Package` target and then `PublishToChocolatey`,
 with your own key in `CHOCO_API_KEY`.
 
+MyGet deletes older pre-release versions that aren't pinned. When a `beta` or `rc` release
+is pushed there, the workflow run's summary and the log give a link that pins each package.
+A maintainer signed in to MyGet needs to open each one.
+
 Before anything is pushed, `CheckRelease` stops the run, listing every problem, unless
 the recipe's publishing policy treats the run as a public release (a stable, `beta` or `rc`
 version, not fractional, tagged on a commit on `main`), the keys needed for the package
