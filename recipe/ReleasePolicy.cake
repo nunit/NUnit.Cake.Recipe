@@ -172,6 +172,43 @@ public static class ReleasePolicy
 		return queryBase + $"Packages(Id='{id}',Version='{version}')";
 	}
 
+	/// <summary>
+	/// True if packages pushed to MyGet must be pinned there. MyGet deletes older
+	/// pre-release versions that aren't pinned, but keeps stable ones. Development
+	/// builds are left to its normal retention.
+	/// </summary>
+	public static bool NeedsPinning(bool isPublicRelease, bool isPreRelease) => isPublicRelease && isPreRelease;
+
+	/// <summary>
+	/// The page that pins a package version on MyGet, for a feed's push URL. It works only
+	/// for a signed-in maintainer: MyGet has no way to pin a version with an API key.
+	/// </summary>
+	public static string MyGetPinUrl(string pushUrl, string id, string version)
+	{
+		var uri = new Uri(pushUrl);
+		// The path is /F/<feed>/api/v2
+		string feed = uri.Segments[2].TrimEnd('/');
+		string escapedId = Uri.EscapeDataString(id);
+
+		return $"{uri.GetLeftPart(UriPartial.Authority)}/Package/PinPackage/{feed}" +
+			$"?packageType=nuget&packageId={escapedId}&packageVersion={Uri.EscapeDataString(version)}&packageTitle={escapedId}";
+	}
+
+	/// <summary>Markdown for a release run's summary, with a link to pin each package.</summary>
+	public static string PinSummary(string pushUrl, IEnumerable<(string id, string version)> packages)
+	{
+		var lines = new List<string>
+		{
+			"### Pin the packages on MyGet",
+			"",
+			"MyGet deletes older pre-release versions that aren't pinned. Sign in to MyGet, then open each link.",
+			""
+		};
+		lines.AddRange(packages.Select(p => $"- [{p.id} {p.version}]({MyGetPinUrl(pushUrl, p.id, p.version)})"));
+
+		return string.Join("\n", lines) + "\n";
+	}
+
 	// TEMPORARY: set to true, or remove with PushesToChocolatey, once the key the release
 	// workflows use can push all our packages to chocolatey.org. Until then it gets a 403.
 	private static readonly bool WORKFLOWS_PUSH_TO_CHOCOLATEY = false;
